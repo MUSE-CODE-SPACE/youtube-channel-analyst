@@ -1,6 +1,6 @@
 {
   "name": "youtube-channel-analyst",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Analyze your own YouTube channel from real YouTube Studio data (via logged-in Safari, no API key) and get a data-backed upload strategy.",
   "author": { "name": "MUSE-CODE-SPACE" },
   "license": "MIT",

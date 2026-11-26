@@ -60,7 +60,7 @@ When the user asks to check or fix their channel settings ("유튜브 설정해�
 - **Subs per 1k views** (content-type table) is the conversion metric. Longform ≫ shorts is common: shorts = reach, longform = subscribers → link every short to a related longform and pin the longform link in the short's comments.
 - **Traffic shift**: Shorts-feed share collapsing while search grows means the channel now lives on search → put the exact search term at the start of titles; cover new tool names early.
 - **Thumbnail candidates**: longform with ≥1,000 impressions **in the last 28 days** + CTR < 70% of the channel's 28-day CTR. Old videos whose impressions have died don't come back from a title/thumbnail swap — on LLM Master (2026-10~11) four such swaps (Kimi, SpaceX, Hermes, Samsung) moved nothing; the lifetime-impression rule had listed 15 candidates, all of them shorts and 11 with zero recent impressions. Put effort into the next video instead.
-- Per-video shorts/longform tag in §4 is a duration heuristic (≤3 min = shorts); trust §1 (content type) for totals.
+- Per-video shorts/longform tags come from the Studio Shorts tab IDs (`collect` reads them). If that list was incomplete, analyze falls back to a duration guess (≤3 min = shorts), which mislabels short longform videos — trust §1 (content type) for totals.
 - Tables list the top 50 videos by views; the 28-day window lags ~2 days.
 
 ## Lessons from a 37-day run (LLM Master, 77 → 146 subs)

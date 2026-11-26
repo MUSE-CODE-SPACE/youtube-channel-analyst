@@ -61,6 +61,7 @@ python3 skills/youtube-channel-analyst/scripts/studio.py video <VIDEO_ID>       
 - Studio가 늦어 표가 0줄로 오면 **자동 재시도 + 경고**.
 - `studio.py video`가 **30초 유지율**도 저장.
 - `--baseline`으로 Day 0 이후 누적 증가분.
+- v1.3.1: 영상별 쇼츠/롱폼 구분을 길이 추정(3분 이하=쇼츠) 대신 **Studio Shorts 탭의 영상 ID**로. 3분 이하 롱폼이 쇼츠로 잡혀 교체 후보에서 빠지던 문제 수정.
 - Studio 언어: 한국어·영어 지원
 
 ## 한계

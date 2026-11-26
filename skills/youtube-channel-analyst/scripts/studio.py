@@ -102,6 +102,32 @@ def detect_channel(w):
     return m.group(1), name.strip()
 
 
+def shorts_ids(w, ch, max_pages=20):
+    """콘텐츠 > Shorts 탭의 영상 ID 전부. 영상별 표에는 유형 열이 없어 길이로 추정하면 3분 이하 롱폼이 쇼츠로 잡힌다."""
+    w.go(f"https://studio.youtube.com/channel/{ch}/videos/short", wait=10)
+    ids, total, rows = [], None, 0  # 초안(미게시)은 링크가 없어 ID가 안 잡힌다 → 완료 판정은 행 수로
+    for _ in range(max_pages):
+        d = json.loads(w.js("JSON.stringify({ids:[...new Set([...document.querySelectorAll('ytcp-video-row a[href*=\\\"/video/\\\"]')]"
+                            ".map(a=>a.href.split('/video/')[1].split('/')[0]))], rows:document.querySelectorAll('ytcp-video-row').length, foot:(document.querySelector('ytcp-table-footer')||{}).innerText||''})") or "{}")
+        rows += d.get("rows", 0)
+        ids += [i for i in d.get("ids", []) if i not in ids]
+        m = re.search(r"([\d,]+)개 중|of ([\d,]+)", d.get("foot", ""))
+        total = int((m.group(1) or m.group(2)).replace(",", "")) if m else total
+        if total is None or rows >= total:
+            break
+        nxt = w.js("(()=>{const b=document.querySelector('ytcp-table-footer #navigate-after');if(!b||b.hasAttribute('disabled')||b.getAttribute('aria-disabled')==='true')return 'end';b.click();return 'next'})()")
+        if nxt != "next":
+            break
+        first = d.get("ids", [None])[0] if d.get("ids") else None
+        for _ in range(15):  # 다음 페이지 행이 실제로 바뀔 때까지
+            time.sleep(1)
+            cur = w.js("(()=>{const a=document.querySelector('ytcp-video-row a[href*=\\\"/video/\\\"]');return a?a.href.split('/video/')[1].split('/')[0]:''})()")
+            if cur and cur != first:
+                break
+        time.sleep(2)
+    return {"ids": ids, "total": total, "complete": total is not None and rows >= total}
+
+
 def collect(a):
     check_js_allowed()
     os.makedirs(a.out, exist_ok=True)
@@ -127,6 +153,9 @@ def collect(a):
                     pr["search_terms"] = read_table(w)
                     break
             print(f"[{period}] search_terms: {len(pr.get('search_terms', {}).get('rows', []))} rows", flush=True)
+        result["shorts"] = shorts_ids(w, ch)
+        n, t = len(result["shorts"]["ids"]), result["shorts"]["total"]
+        print(f"shorts: 게시된 {n}개 (초안 포함 {t})" + ("" if result["shorts"]["complete"] else "  ⚠ 일부만 읽음 — 영상별 유형은 길이로 추정"), flush=True)
         if not result["channel_name"]:
             result["channel_name"] = result["periods"][a.periods.split(",")[0]]["videos"].get("channel", "")
         path = os.path.join(a.out, "studio_data.json")

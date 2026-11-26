@@ -158,10 +158,14 @@ def kind(title, avd):
     return ("S" if sec is not None and sec <= 180 else "L"), sec
 
 
+SH = data.get("shorts") or {}
+SHORT_IDS = set(SH.get("ids") or []) if SH.get("complete") else None
 _, vids_r, _ = table(RECENT, "videos")
 _, vids_l, _ = table(LIFE, "videos")
 for v in vids_r + vids_l:
     v["kind"], v["dur_s"] = kind(v["title"], v.get("avd"))
+    if SHORT_IDS is not None and v.get("video_id"):  # Studio Shorts 탭 기준(정확)
+        v["kind"] = "S" if v["video_id"] in SHORT_IDS else "L"
     v["clean_title"] = re.sub(r"^\d+:\d\d(:\d\d)? ", "", v["title"]).replace("|", "/")
 
 md.append("\n## 4. 영상별")
