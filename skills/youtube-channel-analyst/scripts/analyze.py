@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """studio_data.json → 지표 계산 + 자동 신호(signals) → report.md / summary.json
 
-Usage: analyze.py DIR [--compare PREV_DIR]
+Usage: analyze.py DIR [--compare PREV_DIR] [--baseline DAY0_DIR]
   DIR/studio_data.json → DIR/report.md, DIR/summary.json
   --compare: 이전 분석 폴더(summary.json)와 최근 28일 지표를 비교해 '지난번 대비' 섹션을 맨 앞에 넣는다.
+  --baseline: 실험 시작(Day 0) 폴더와 '전체 기간' 누적값을 빼서 Day 0 이후 실제로 늘어난 조회·구독을 낸다.
+              28일 창은 주마다 겹쳐서 효과 판정이 흐려지므로, 실험 결과는 이 누적 차이로 본다.
 """
 import json, os, re, sys
 
 args = sys.argv[1:]
 d_dir = args[0]
 prev_dir = args[args.index("--compare") + 1] if "--compare" in args else None
+base_dir = args[args.index("--baseline") + 1] if "--baseline" in args else None
 data = json.load(open(os.path.join(d_dir, "studio_data.json"), encoding="utf-8"))
 P = data["periods"]
 RECENT = "4_weeks" if "4_weeks" in P else list(P)[-1]
@@ -67,10 +70,16 @@ def f(v, nd=0, suf=""):
     return (f"{v:,.{nd}f}" if nd else f"{v:,.0f}") + suf
 
 
+empty = [f"{p}/{k}" for p, v in P.items() for k, t in v.items() if isinstance(t, dict) and not t.get("rows")]
+if empty:
+    print("⚠ 빈 표:", ", ".join(empty), "— Studio가 늦었습니다. collect를 다시 돌리세요.", file=sys.stderr)
+
 summary, signals = {"channel": data.get("channel_name"), "channel_id": data["channel_id"],
                     "collected_at": data["collected_at"]}, []
 md = [f"# 유튜브 채널 분석 — {data.get('channel_name') or data['channel_id']}",
       f"수집: {data['collected_at']} · 채널 ID `{data['channel_id']}`", ""]
+if empty:
+    md.append(f"> ⚠ 비어 있는 표: {', '.join(empty)} — 이 표에 기대는 숫자는 쓰지 말고 다시 수집하세요.\n")
 
 # ── 1. 개요 + 쇼츠 vs 롱폼 ──
 md.append("## 1. 개요와 쇼츠 vs 롱폼")
@@ -166,20 +175,30 @@ md.append("\n### 구독 전환 상위 (전체 기간, 조회 100회 이상)\n| �
 for v in conv:
     md.append(f"| {'쇼츠' if v['kind'] == 'S' else '롱폼'} | {v['clean_title'][:48]} | {f(v['views'])} | {f(v['subs'])} | {1000 * v['subs'] / v['views']:.1f} |")
 
-ch_ctr = (summary.get("content_type", {}).get(LIFE, {}).get("total") or {}).get("ctr")
-thumb = sorted([v for v in vids_l if (v.get("impr") or 0) >= 1000 and v.get("ctr") is not None and ch_ctr and v["ctr"] < ch_ctr * 0.7],
+# 썸네일 후보는 '최근 28일' 노출로 고른다. 전체 기간 노출이 많아도 지금 노출이 끊긴 오래된 영상은
+# 썸네일·제목을 바꿔도 다시 보여 줄 기회가 거의 없다(2026-10~11 실험: 노출이 죽은 영상 4편 교체 → 변화 없음).
+ch_ctr = (summary.get("content_type", {}).get(RECENT, {}).get("total") or {}).get("ctr") \
+    or (summary.get("content_type", {}).get(LIFE, {}).get("total") or {}).get("ctr")
+thumb = sorted([v for v in vids_r if v["kind"] == "L" and (v.get("impr") or 0) >= 1000 and v.get("ctr") is not None and ch_ctr and v["ctr"] < ch_ctr * 0.7],
                key=lambda v: -(v.get("impr") or 0))[:8]
 if thumb:
-    md.append(f"\n### 썸네일·제목 교체 후보 (노출 1천↑, 클릭률이 채널 평균 {ch_ctr:.1f}%의 70% 미만)\n| 제목 | 노출 | 클릭률 |\n|---|---|---|")
+    md.append(f"\n### 썸네일·제목 교체 후보 (최근 28일 노출 1천↑, 클릭률이 채널 평균 {ch_ctr:.1f}%의 70% 미만)\n| 제목 | 28일 노출 | 클릭률 |\n|---|---|---|")
     for v in thumb:
         md.append(f"| {v['clean_title'][:56]} | {f(v['impr'])} | {f(v['ctr'], 1, '%')} |")
-    signals.append(f"노출은 많은데 클릭률이 낮은 영상 {len(thumb)}개 — 썸네일·제목만 바꿔도 조회가 늘 후보(4장 표).")
+    signals.append(f"지금 노출되는데 클릭률이 낮은 롱폼 {len(thumb)}개 — 썸네일·제목 교체 후보(4장 표).")
+else:
+    md.append("\n### 썸네일·제목 교체 후보\n- 최근 28일 노출 1천↑ 중 클릭률 낮은 롱폼 없음. 노출이 끊긴 오래된 영상은 교체해도 효과가 거의 없으니 새 영상에 힘을 쓴다.")
 
 ret = sorted([v for v in vids_l if v["kind"] == "L" and (v.get("views") or 0) >= 50 and v.get("avp") is not None], key=lambda v: -v["avp"])[:5]
 if ret:
     md.append("\n### 롱폼 평균 조회율 상위\n| 제목 | 길이 | 평균 조회율 | 조회 |\n|---|---|---|---|")
     for v in ret:
         md.append(f"| {v['clean_title'][:52]} | {v['title'].split(' ')[0]} | {f(v['avp'], 1, '%')} | {f(v['views'])} |")
+
+# 다음 영상 추천 전에 '이미 만든 주제인지' 확인할 목록(전체 기간 조회 상위 50 — 그 밖의 영상은 채널 페이지 검색으로 확인)
+summary["catalog"] = [{"video_id": v["video_id"], "title": v["clean_title"], "kind": v["kind"], "views": v.get("views")} for v in vids_l]
+md.append("\n### 이미 있는 영상 (다음 영상 추천 전 중복 확인용, 전체 기간 조회 상위 50)")
+md.append(", ".join(f"[{'S' if v['kind'] == 'S' else 'L'}] {v['clean_title'][:40]}" for v in vids_l))
 
 summary["videos_recent_top"] = [{k: v.get(k) for k in ("video_id", "clean_title", "kind", "views", "subs", "ctr", "avp", "impr")} for v in vids_r[:15]]
 summary["conversion_top"] = [{k: v.get(k) for k in ("video_id", "clean_title", "kind", "views", "subs")} for v in conv]
@@ -224,6 +243,32 @@ if prev_dir:
     rows.append("\n새로 상위 20에 든 검색어: " + (", ".join(new_terms[:10]) if new_terms else "없음"))
     md.insert(3, "\n".join(rows) + "\n")
     summary["compared_with"] = prev.get("collected_at")
+
+if base_dir:
+    base = json.load(open(os.path.join(base_dir, "summary.json"), encoding="utf-8"))
+    b = base.get("content_type", {}).get("lifetime", {})
+    c = summary.get("content_type", {}).get(LIFE, {})
+    if not (b.get("total") and c.get("total")):
+        md.insert(3, "## Day 0 이후 누적\n- 두 폴더 중 하나에 '전체 기간' 콘텐츠 유형 표가 없어 계산할 수 없습니다(다시 collect).\n")
+    else:
+        bt, ctot = b["total"], c["total"]
+        rows = ["## Day 0 이후 누적 (전체 기간 값의 차이)",
+                f"Day 0 {base.get('collected_at')} ({b.get('range', '')}) → 이번 {data['collected_at']} ({c.get('range', '')})", "",
+                "| 지표 | Day 0 누적 | 지금 누적 | Day 0 이후 |", "|---|---|---|---|"]
+        for label, k, nd in (("구독", "subs", 0), ("조회", "views", 0), ("시청 시간(h)", "watch_h", 1), ("노출", "impr", 0)):
+            if bt.get(k) is not None and ctot.get(k) is not None:
+                rows.append(f"| {label} | {f(bt[k], nd)} | {f(ctot[k], nd)} | {ctot[k] - bt[k]:+,.{nd}f} |")
+        gained = {}
+        for name in sorted(set(b.get("split", {})) | set(c.get("split", {}))):
+            x, y = b.get("split", {}).get(name, {}), c.get("split", {}).get(name, {})
+            dv = (y.get("views") or 0) - (x.get("views") or 0)
+            ds = (y.get("subs") or 0) - (x.get("subs") or 0)
+            if dv or ds:
+                gained[name] = {"views": dv, "subs": ds, "subs_per_1k": 1000.0 * ds / dv if dv > 0 else None}
+                rows.append(f"| {name} 조회 · 구독 | | | {dv:+,.0f}회 · {ds:+,.0f}명" + (f" (1천당 {1000.0 * ds / dv:.2f})" if dv > 0 else "") + " |")
+        md.insert(3, "\n".join(rows) + "\n")
+        summary["since_baseline"] = {"baseline_at": base.get("collected_at"), "total": {k: (ctot.get(k) or 0) - (bt.get(k) or 0) for k in ("subs", "views", "watch_h", "impr")},
+                                     "split": gained}
 
 md.insert(3, "## 자동 신호\n" + ("\n".join(f"- {s}" for s in signals) if signals else "- (특이 신호 없음)") + "\n")
 summary["signals"] = signals

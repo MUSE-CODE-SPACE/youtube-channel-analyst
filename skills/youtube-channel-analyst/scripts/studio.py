@@ -7,7 +7,7 @@
 
 Usage:
   studio.py collect [--out DIR] [--channel UC...] [--periods lifetime,4_weeks] [--keep-window]
-  studio.py video VIDEO_ID [--out DIR]      # 게시 이후 개요(실시간 포함) 원문 저장
+  studio.py video VIDEO_ID [--out DIR]      # 게시 이후 개요(실시간 포함)·유입·30초 유지율 원문 저장
 """
 import argparse, json, os, re, subprocess, sys, time
 
@@ -112,9 +112,13 @@ def collect(a):
         for period in a.periods.split(","):
             pr = result["periods"][period] = {}
             for key, (dim, metrics) in DATASETS.items():
-                w.go(explore_url(ch, period, dim, metrics))
-                pr[key] = read_table(w)
-                print(f"[{period}] {key}: {len(pr[key].get('rows', []))} rows  {pr[key].get('period', '')}", flush=True)
+                for attempt in range(2):  # Studio가 늦으면 표가 0줄로 조용히 돌아온다 → 페이지를 다시 열어 한 번 더
+                    w.go(explore_url(ch, period, dim, metrics), wait=9 + 6 * attempt)
+                    pr[key] = read_table(w)
+                    if pr[key].get("rows"):
+                        break
+                n = len(pr[key].get("rows", []))
+                print(f"[{period}] {key}: {n} rows  {pr[key].get('period', '')}" + ("  ⚠ 비어 있음 — 다시 collect 하세요" if not n else ""), flush=True)
             # 검색어: 트래픽 소스 표에서 'YouTube 검색' 행으로 드릴다운
             w.go(explore_url(ch, period, "TRAFFIC_SOURCE_TYPE", ["VIEWS", "WATCH_TIME"]))
             for label in SEARCH_ROW:
@@ -142,6 +146,12 @@ def video(a):
         for tab in ("tab-overview", "tab-reach_viewers"):
             w.go(f"https://studio.youtube.com/video/{a.video_id}/analytics/{tab}/period-since_publish", wait=10)
             texts[tab] = w.js("document.body.innerText")
+        # 참여도(30초 유지율 "NN% 00:30 지점에서 계속 시청 중"). 게시 후 약 2일 지나야 나온다.
+        w.go(f"https://studio.youtube.com/video/{a.video_id}/analytics/hub_engagement", wait=10)
+        texts["hub_engagement"] = w.js("document.body.innerText")
+        m = re.search(r"(\d+(?:\.\d+)?)%\s*00:30", texts["hub_engagement"])
+        texts["retention_30s_pct"] = float(m.group(1)) if m else None
+        print("30초 유지율:", f"{texts['retention_30s_pct']}%" if m else "아직 없음(처리 중)")
         path = os.path.join(a.out, f"video_{a.video_id}.json")
         json.dump(texts, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print("saved", path)
